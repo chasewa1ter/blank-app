@@ -16,6 +16,25 @@ if not os.path.exists("output/forecasts.csv"):
 as_of = open("output/as_of.txt").read()
 fc = pd.read_csv("output/forecasts.csv", parse_dates=["target_date"])
 
+if os.path.exists("output/picks.csv"):
+    st.header(f"Starter picks for {as_of}")
+    st.caption("Screen: the company's own cash flow data is available, debt is no more than 1.5 years of operating "
+               "cash flow, ranked by expected yearly return. Four oil-weighted producers and one gas-weighted. "
+               "All five ride oil and gas prices, so together they are one concentrated bet, not a diversified "
+               "portfolio. Free cash flow yields above 15% count as 15%, so ties at the top are common. The forecasts "
+               "lean optimistic at 1-2.5 years. Paper-trade it first.")
+    pct = {c: st.column_config.NumberColumn(name, format="percent") for c, name in
+           [("mu", "Expected return / yr"), ("median_1y", "1 yr median"), ("low_1y", "1 yr bad case (10th pct)"),
+            ("recession_1y", "1 yr if recession"), ("fcf_yield", "Free cash flow yield"),
+            ("payout_yield", "Dividends + buybacks")]}
+    st.dataframe(pd.read_csv("output/picks.csv"), hide_index=True, width="stretch", column_config={
+        "ticker": "Stock",
+        "type": "Type",
+        "price": st.column_config.NumberColumn("Price now", format="dollar"),
+        "net_debt_ocf": st.column_config.NumberColumn("Net debt / cash flow", format="%.1fx"),
+        **pct,
+    })
+
 st.header(f"Monthly price forecasts from {as_of}")
 st.caption("Each stock's trend comes from its free cash flow yield (3-year average) plus 2.5% inflation, minus "
            "dividends. Swings around the trend come from 2,000 simulated S&P 500 paths, replayed from real market "

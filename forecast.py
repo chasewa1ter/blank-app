@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from config import TICKERS, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS
+from config import TICKERS, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS, GAS_WEIGHTED, MAX_LEVERAGE
 
 CHECKS = [3, 12, 30, 60, 90, 120, 150, 180, 210, 240]
 
@@ -101,3 +101,21 @@ def calibrate(fc, close):
                      "above_median": (actual > g["median"]).mean() if len(g) else np.nan,
                      "actual_vs_median": np.median(actual / g["median"]) if len(g) else np.nan})
     return pd.DataFrame(rows)
+
+
+def picks(fc, table):
+    s = fc[fc["month"] == 12].set_index("ticker").join(table[["fcf_yield", "payout_yield", "net_debt_ocf"]])
+    s = s[s["fcf_yield"].notna() & (s["net_debt_ocf"] <= MAX_LEVERAGE)].sort_values(["mu", "fcf_yield"], ascending=False)
+    gas = s.index.isin(GAS_WEIGHTED)
+    s = pd.concat([s[~gas].head(4), s[gas].head(1)])
+    return pd.DataFrame({
+        "type": np.where(s.index.isin(GAS_WEIGHTED), "Gas", "Oil"),
+        "price": s["price"],
+        "mu": s["mu"],
+        "median_1y": s["median"] / s["price"] - 1,
+        "low_1y": s["low"] / s["price"] - 1,
+        "recession_1y": s["recession"] / s["price"] - 1,
+        "fcf_yield": s["fcf_yield"],
+        "payout_yield": s["payout_yield"],
+        "net_debt_ocf": s["net_debt_ocf"],
+    })

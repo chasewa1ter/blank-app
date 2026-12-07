@@ -48,6 +48,7 @@ mkt = data.market()
 panel = forecast.valuation(close, f)
 fc = forecast.today(adj, mkt, panel, date)
 fc.to_csv("output/forecasts.csv", index=False, float_format="%.4f")
+forecast.picks(fc, table).to_csv("output/picks.csv", float_format="%.4f")
 forecast.calibrate(forecast.history(adj, mkt, panel), close).to_csv("output/calibration.csv", index=False)
 
 path = "data/forecast_log.csv"

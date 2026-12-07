@@ -1,9 +1,10 @@
 # Energy E&P valuation model
 
-Runs every weekday and shows two things for 28 US oil & gas producers in a Streamlit dashboard:
+Runs every weekday and shows three things for 28 US oil & gas producers in a Streamlit dashboard:
 
-1. **Monthly price forecasts** from the day it runs out to 20 years, with an 80% range and a "recession starts now" scenario.
-2. **A one-month ranking** of which producers should beat the XOP ETF.
+1. **Starter picks:** five producers screened from the forecasts.
+2. **Monthly price forecasts** from the day it runs out to 20 years, with an 80% range and a "recession starts now" scenario.
+3. **A one-month ranking** of which producers should beat the XOP ETF.
 
 ## How it works
 
@@ -29,6 +30,16 @@ For every month from the run date out to 20 years, each stock gets a median pric
 - **Recession starts now:** the first two years replay one of the S&P 500's last four big downturns (2000, 2007, 2020, 2022). In those months the stock follows what the energy sector (XLE) actually did, scaled by its beta to the sector. Energy doesn't always fall in a recession: it collapsed in 2008 and 2020 but boomed in 2022.
 
 **Checking it.** `daily.py` reruns the same method at past dates every quarter since 2014, using only data available then, and compares against real prices. On the first run, real prices landed inside the 80% range 79-89% of the time at 3 months to 10 years. They finished above the median forecast only 43-45% of the time at 3 months to 2.5 years, so forecasts lean slightly optimistic there. 15-20 years can't be checked yet. The daily run also logs its own forecasts, and the dashboard scores them as they come due.
+
+## Starter picks
+
+A simple screen on the forecasts, rerun every day:
+- the company's own free cash flow data is available (not filled in from peers)
+- net debt is no more than 1.5 years of operating cash flow (`MAX_LEVERAGE`)
+- ranked by expected yearly return, then free cash flow yield
+- the top four oil-weighted producers and the top gas-weighted one (`GAS_WEIGHTED` in `config.py`, listed by hand because price sensitivity doesn't reliably separate them)
+
+All five depend on oil and gas prices, so they are one concentrated bet. Treat the list as a starting point for research, not a buy list.
 
 ## One-month ranking model
 
