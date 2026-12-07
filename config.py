@@ -26,10 +26,19 @@ GROUPS = {
     "Pipelines & LNG": ["WMB", "KMI", "OKE", "TRGP", "LNG"],
     "Refiner": ["MPC", "VLO", "PSX", "DINO", "PBF"],
     "Services": ["SLB", "HAL", "BKR", "NOV"],
-    "Power & nuclear": ["VST", "CEG", "NRG", "TLN"],
+    "Power for AI": ["VST", "CEG", "NRG", "TLN"],
+    "Electric utility": ["NEE", "SO", "DUK", "AEP", "D"],
+    "Nuclear": ["BWXT", "LEU", "OKLO", "SMR"],
+    "Solar & storage": ["FSLR", "NXT", "ENPH", "FLNC"],
+    "AI": ["NVDA", "AVGO", "AMD", "MU", "MSFT", "GOOGL", "META", "AMZN", "ORCL"],
+    "AI infrastructure": ["GEV", "VRT", "ETN", "PWR", "ANET"],
+    "Quantum computing": ["IBM", "IONQ", "RGTI", "QBTS", "QUBT"],
 }
+ENERGY_GROUPS = ["Oil producer", "Gas producer", "Integrated", "Pipelines & LNG", "Refiner", "Services"]
+COVER = ["Oil producer", "Gas producer", "Refiner", "Power for AI", "Electric utility", "Nuclear",
+         "Solar & storage", "AI", "AI infrastructure", "Quantum computing"]
 GROUP = {t: g for g, ts in GROUPS.items() for t in ts}
 ALL = list(GROUP)
+ENERGY = [t for g in ENERGY_GROUPS for t in GROUPS[g]]
 MAX_LEVERAGE = 1.5
 PREDECESSORS = {"XOM": [34088]}
-PICKS = 5

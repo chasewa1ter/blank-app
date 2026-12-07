@@ -6,8 +6,8 @@ from forecast import label
 
 BLUE, ORANGE = "#257de0", "#f47230"
 
-st.set_page_config(page_title="Energy sector valuation model", layout="wide")
-st.title("Energy sector valuation model")
+st.set_page_config(page_title="Energy, power and AI valuation model", layout="wide")
+st.title("Energy, power and AI valuation model")
 
 if not os.path.exists("output/forecasts.csv"):
     st.info("No results yet. Run `python daily.py` first.")
@@ -18,14 +18,15 @@ fc = pd.read_csv("output/forecasts.csv", parse_dates=["target_date"])
 
 if os.path.exists("output/picks.csv"):
     st.header(f"Starter picks for {as_of}")
-    st.caption("One stock from each of five different parts of the energy sector. In each group, keep companies with "
-               "their own cash flow data and debt no higher than the group's typical level (at least 1.5 years of "
-               "operating cash flow allowed), and take the one with the highest expected yearly return. Then show the "
-               "five groups whose best stock ranks highest. Free cash flow yields above 15% count as 15%, so ties are "
-               "common. The forecasts lean optimistic at 1-2.5 years. Paper-trade it first.")
+    st.caption("One stock for each area you want covered. In each group, keep companies with their own financial "
+               "data and either more cash than debt or debt no higher than the group's typical level (1.5 years of "
+               "operating cash flow is always allowed), then take the one with the highest expected yearly return. "
+               "Cash yield is free cash flow for energy companies and earnings for everyone else, so fast growers get "
+               "no credit for future growth. Quantum and nuclear start-ups mostly lose money, so the pick there is the "
+               "steadiest name, not the purest play. Paper-trade it first.")
     pct = {c: st.column_config.NumberColumn(name, format="percent") for c, name in
            [("mu", "Expected return / yr"), ("median_1y", "1 yr median"), ("low_1y", "1 yr bad case (10th pct)"),
-            ("recession_1y", "1 yr if recession"), ("fcf_yield", "Free cash flow yield"),
+            ("recession_1y", "1 yr if recession"), ("median_5y", "5 yr median"), ("cash_yield", "Cash yield"),
             ("payout_yield", "Dividends + buybacks")]}
     st.dataframe(pd.read_csv("output/picks.csv"), hide_index=True, width="stretch", column_config={
         "ticker": "Stock",
@@ -36,11 +37,11 @@ if os.path.exists("output/picks.csv"):
     })
 
 st.header(f"Predicted % change from {as_of}")
-st.caption("Each stock's trend comes from its free cash flow yield (3-year average) plus 2.5% inflation, minus "
-           "dividends. Swings around the trend come from 2,000 simulated S&P 500 paths, replayed from real market "
+st.caption("Each stock's trend comes from its cash yield (3-year average of free cash flow for energy companies, "
+           "earnings for everyone else) plus 2.5% inflation, minus dividends. Swings around the trend come from 2,000 simulated S&P 500 paths, replayed from real market "
            "history since 1993 and scaled by each stock's sensitivity to the market. The recession scenario replays "
-           "what the energy sector did in the S&P 500's last four big downturns (2000, 2007, 2020, 2022). Power "
-           "companies follow the S&P 500 itself in that scenario.")
+           "what the energy sector did in the S&P 500's last four big downturns (2000, 2007, 2020, 2022) for "
+           "energy companies. Everything else follows the S&P 500 itself in that scenario.")
 
 wide = fc[fc["month"].isin([3, 12, 60, 120, 240])].pivot(index="ticker", columns="month", values="median_chg")
 wide.columns = [label(k) for k in wide.columns]
@@ -93,8 +94,11 @@ st.subheader("How accurate have these forecasts been?")
 st.caption("The same method run at past dates (every quarter since 2014, using only data available then), checked "
            "against real prices. A well-calibrated forecast lands inside its 80% range about 80% of the time and "
            "above its median about half the time. Bankrupt and acquired companies are missing, which flatters the "
-           "results. 15 to 20 years cannot be checked yet.")
-check = {"checked": "Forecasts checked",
+           "results. 15 to 20 years cannot be checked yet. Outside energy, real prices have run well above the "
+           "forecasts: the method gives no credit for growth, and the AI, power and quantum names were chosen as "
+           "today's leaders, so their past looks better than anyone could have known. Treat their forecasts as "
+           "conservative.")
+check = {"stocks": "Stocks", "checked": "Forecasts checked",
          "inside_range": st.column_config.NumberColumn("Inside 80% range", format="percent"),
          "above_median": st.column_config.NumberColumn("Above median", format="percent"),
          "actual_vs_median": st.column_config.NumberColumn("Actual ÷ median forecast", format="%.2f")}

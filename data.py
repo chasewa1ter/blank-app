@@ -14,7 +14,8 @@ FLOWS = {
     "buyback": ["PaymentsForRepurchaseOfCommonStock"],
 }
 LEVELS = {
-    "debt": ["LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "SeniorLongTermNotes", "SeniorNotes"],
+    "debt": ["LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesAndLoans",
+             "LongTermNotesPayable", "SeniorLongTermNotes", "SeniorNotes"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
 }
@@ -99,5 +100,7 @@ def fundamentals(dates):
         f = facts(ciks[t], PREDECESSORS.get(t, []))
         s = {k: flow(f, v) for k, v in FLOWS.items()} | {k: level(f, v) for k, v in LEVELS.items()}
         s["shares"] = level(f, ["EntityCommonStockSharesOutstanding"], "dei", "shares")
+        if s["shares"].empty:
+            s["shares"] = level(f, ["WeightedAverageNumberOfDilutedSharesOutstanding"], "us-gaap", "shares")
         out[t] = {k: asof(v, dates) for k, v in s.items()}
     return {k: pd.DataFrame({t: out[t][k] for t in ALL}) for k in list(FLOWS) + list(LEVELS) + ["shares"]}

@@ -1,5 +1,6 @@
 import os
 import pandas as pd
+from config import ENERGY
 import data
 import features
 import forecast
@@ -50,7 +51,10 @@ fc = forecast.today(adj, mkt, panel, date)
 fc.to_csv("output/forecasts.csv", index=False, float_format="%.4f")
 picks = forecast.picks(fc, close, f)
 picks.to_csv("output/picks.csv", float_format="%.4f")
-forecast.calibrate(forecast.history(adj, mkt, panel), close).to_csv("output/calibration.csv", index=False)
+h = forecast.history(adj, mkt, panel)
+energy = h["ticker"].isin(ENERGY)
+pd.concat([forecast.calibrate(h[energy], close).assign(stocks="Energy"),
+           forecast.calibrate(h[~energy], close).assign(stocks="Everything else")]).to_csv("output/calibration.csv", index=False)
 
 path = "data/forecast_log.csv"
 flog = fc[fc["month"].isin(forecast.CHECKS)][["date", "ticker", "month", "price", "low", "median", "high"]]

@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from config import ALL, GROUP, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS, MAX_LEVERAGE, PICKS
+from config import ALL, ENERGY, GROUP, COVER, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS, MAX_LEVERAGE
 
 CHECKS = [3, 12, 30, 60, 90, 120, 150, 180, 210, 240]
 
@@ -14,11 +14,16 @@ def toward_peers(df):
     return df.add(med).div(2).fillna(med)
 
 
+def peer_fill(s):
+    return s.fillna(s.groupby(GROUP).transform("median"))
+
+
 def valuation(close, f):
     price = close[ALL]
     mcap = price * f["shares"]
     fcf = f["ocf"] - f["capex"].where(f["capex"] > 0.05 * f["ocf"])
-    norm = pd.concat([fcf, fcf.shift(252), fcf.shift(504)]).groupby(level=0).mean()
+    cash = pd.concat([fcf[ENERGY], f["ni"].drop(columns=ENERGY)], axis=1)[ALL]
+    norm = pd.concat([cash, cash.shift(252), cash.shift(504)]).groupby(level=0).mean()
     mu = toward_peers((norm / mcap).clip(0, 0.15)) + INFLATION
     growth = mu - (f["div"] / mcap).clip(0, 0.1).fillna(0)
     panel = pd.concat({k: v.where(price.notna()).stack() for k, v in
@@ -43,9 +48,7 @@ def simulate(adj, mkt, now, t, n=SIMS, months=MONTHS, recession=False, seed=0):
     r = monthly(adj[ALL].loc[:t]).tail(60)
     beta = betas(r, m)
     resid = r.sub(m.reindex(r.index).values[:, None] * beta.values)
-    beta = toward_peers(beta.to_frame().T).iloc[0]
-    beta_e = toward_peers(betas(r, e).to_frame().T).iloc[0]
-    vol = toward_peers(resid.std().to_frame().T).iloc[0]
+    beta, beta_e, vol = peer_fill(beta), peer_fill(betas(r, e)), peer_fill(resid.std())
 
     drift = np.log(1 + MARKET_RETURN) / 12
     pool = (m - m.mean() + drift).values
@@ -60,7 +63,7 @@ def simulate(adj, mkt, now, t, n=SIMS, months=MONTHS, recession=False, seed=0):
     for tk, row in now.iterrows():
         trend = np.log(1 + row["growth"]) / 12
         steps = trend - beta[tk] * drift + beta[tk] * market
-        if recession and GROUP[tk] != "Power & nuclear":
+        if recession and tk in ENERGY:
             steps[:, :24] = trend - beta_e[tk] * drift + beta_e[tk] * energy
         steps = steps + vol[tk] * rng.standard_normal((n, months))
         q = row["price"] * np.exp(np.percentile(np.cumsum(steps, axis=1), [10, 50, 90], axis=0))
@@ -111,14 +114,18 @@ def picks(fc, close, f):
     now = {k: v.loc[t] for k, v in f.items()}
     mcap = close.loc[t] * now["shares"]
     ocf = now["ocf"]
-    capex = now["capex"].where(now["capex"] > 0.05 * ocf)
+    fcf_yield = (ocf - now["capex"].where(now["capex"] > 0.05 * ocf)) / mcap
+    net_debt = now["debt"].fillna(0) - now["cash"].fillna(0)
     s = fc[fc["month"] == 12].set_index("ticker").assign(
-        fcf_yield=(ocf - capex) / mcap,
+        median_5y=fc[fc["month"] == 60].set_index("ticker")["median_chg"],
+        cash_yield=fcf_yield.where(fcf_yield.index.isin(ENERGY), now["ni"] / mcap),
         payout_yield=(now["div"].fillna(0) + now["buyback"].fillna(0)) / mcap,
-        net_debt_ocf=(now["debt"] - now["cash"].fillna(0)) / ocf.where(ocf > 0))
+        net_debt_ocf=net_debt / ocf.where(ocf > 0),
+        net_cash=net_debt <= 0)
     cap = s.groupby("group")["net_debt_ocf"].transform("median").clip(lower=MAX_LEVERAGE)
-    s = s[s["fcf_yield"].notna() & (s["net_debt_ocf"] <= cap)].sort_values(["mu", "fcf_yield"], ascending=False)
-    s = s.groupby("group").head(1).head(PICKS)
+    ok = s["cash_yield"].notna() & (s["net_cash"] | (s["net_debt_ocf"] <= cap)) & s["group"].isin(COVER)
+    s = s[ok].sort_values(["mu", "cash_yield"], ascending=False).groupby("group").head(1)
+    s = s.sort_values("group", key=lambda g: g.map(COVER.index))
     return pd.DataFrame({
         "group": s["group"],
         "price": s["price"],
@@ -126,7 +133,8 @@ def picks(fc, close, f):
         "median_1y": s["median_chg"],
         "low_1y": s["low_chg"],
         "recession_1y": s["recession_chg"],
-        "fcf_yield": s["fcf_yield"],
+        "median_5y": s["median_5y"],
+        "cash_yield": s["cash_yield"],
         "payout_yield": s["payout_yield"],
         "net_debt_ocf": s["net_debt_ocf"],
     })
