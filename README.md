@@ -1,10 +1,24 @@
-# Energy E&P valuation model
+# Energy sector valuation model
 
-Runs every weekday and shows three things for 28 US oil & gas producers in a Streamlit dashboard:
+Runs every weekday and shows three things for 47 US energy companies in a Streamlit dashboard:
 
-1. **Starter picks:** five producers screened from the forecasts.
-2. **Monthly price forecasts** from the day it runs out to 20 years, with an 80% range and a "recession starts now" scenario.
-3. **A one-month ranking** of which producers should beat the XOP ETF.
+1. **Starter picks:** five stocks from five different parts of the energy sector.
+2. **Predicted % change** for every month from the day it runs out to 20 years, with an 80% range and a "recession starts now" scenario.
+3. **A one-month ranking** of which oil and gas producers should beat the XOP ETF.
+
+The groups (`GROUPS` in `config.py`):
+
+| Group | Companies |
+|---|---|
+| Oil producer | 20 US E&Ps (COP, EOG, OXY, DVN, FANG...) |
+| Gas producer | EQT, EXE, AR, RRC, CNX, GPOR, CRK, BKV |
+| Integrated | XOM, CVX |
+| Pipelines & LNG | WMB, KMI, OKE, TRGP, LNG |
+| Refiner | MPC, VLO, PSX, DINO, PBF |
+| Services | SLB, HAL, BKR, NOV |
+| Power & nuclear | VST, CEG, NRG, TLN |
+
+Power companies are officially in the utilities sector, but they're included because they're driven by power demand and gas prices. Partnerships (MLPs such as ET and EPD) and foreign filers (BP, Shell, Cameco) are left out because their SEC data comes in a different format.
 
 ## How it works
 
@@ -21,27 +35,29 @@ Runs every weekday and shows three things for 28 US oil & gas producers in a Str
 
 **Fundamentals are point-in-time.** Each number from a 10-Q or 10-K is used only from the day after it was filed, and trailing-twelve-month figures are rebuilt from the quarterly filings. That way the backtest never sees information before the market did.
 
-## Monthly price forecasts
+## Predicted % change
 
-For every month from the run date out to 20 years, each stock gets a median price and a 10th to 90th percentile range:
+For every month from the run date out to 20 years, each stock gets a median predicted % change (and price) and a 10th to 90th percentile range:
 
-- **Trend:** the stock's own valuation. Expected yearly return = free cash flow yield (3-year average, pulled halfway toward peers) + 2.5% inflation. Price grows by that minus the dividend yield.
+- **Trend:** the stock's own valuation. Expected yearly return = free cash flow yield (3-year average, pulled halfway toward its group's median) + 2.5% inflation. Price grows by that minus the dividend yield.
 - **Swings:** the S&P 500. The market is simulated 2,000 times by replaying random 12-month stretches of real S&P 500 history since 1993, re-centered on an assumed 6% a year (`MARKET_RETURN`). Each stock moves with it according to its 5-year beta, plus its own stock-specific noise.
-- **Recession starts now:** the first two years replay one of the S&P 500's last four big downturns (2000, 2007, 2020, 2022). In those months the stock follows what the energy sector (XLE) actually did, scaled by its beta to the sector. Energy doesn't always fall in a recession: it collapsed in 2008 and 2020 but boomed in 2022.
+- **Recession starts now:** the first two years replay one of the S&P 500's last four big downturns (2000, 2007, 2020, 2022). In those months the stock follows what the energy sector (XLE) actually did, scaled by its beta to the sector. Energy doesn't always fall in a recession: it collapsed in 2008 and 2020 but boomed in 2022. Power companies follow the S&P 500's own path instead, scaled by their market beta.
 
 **Checking it.** `daily.py` reruns the same method at past dates every quarter since 2014, using only data available then, and compares against real prices. On the first run, real prices landed inside the 80% range 79-89% of the time at 3 months to 10 years. They finished above the median forecast only 43-45% of the time at 3 months to 2.5 years, so forecasts lean slightly optimistic there. 15-20 years can't be checked yet. The daily run also logs its own forecasts, and the dashboard scores them as they come due.
 
 ## Starter picks
 
-A simple screen on the forecasts, rerun every day:
+A simple screen on the forecasts, rerun every day, built for diversification across the sector:
 - the company's own free cash flow data is available (not filled in from peers)
-- net debt is no more than 1.5 years of operating cash flow (`MAX_LEVERAGE`)
-- ranked by expected yearly return, then free cash flow yield
-- the top four oil-weighted producers and the top gas-weighted one (`GAS_WEIGHTED` in `config.py`, listed by hand because price sensitivity doesn't reliably separate them)
+- net debt / operating cash flow is no higher than its group's median, with at least 1.5x always allowed (`MAX_LEVERAGE`). Pipelines and power companies carry more debt by design, so they're judged against each other
+- in each group, the highest expected yearly return wins (ties broken by free cash flow yield)
+- the five groups whose winner ranks highest make the list (`PICKS`)
 
-All five depend on oil and gas prices, so they are one concentrated bet. Treat the list as a starting point for research, not a buy list.
+Gas producers are listed by hand (`GAS_WEIGHTED`) because price sensitivity doesn't reliably separate them from oil producers. Five groups spread the risk across oil prices, gas prices, refining margins, pipeline fees and power demand, but they still move together when energy as a whole sells off. Treat the list as a starting point for research, not a buy list.
 
 ## One-month ranking model
+
+This covers only the 28 oil and gas producers, compared with the XOP ETF.
 
 **Features**, ranked against peers each day:
 - **Valuation:** free cash flow yield, operating cash flow / enterprise value, earnings yield, dividend + buyback yield, book / price
@@ -91,7 +107,7 @@ One-month returns among E&Ps are dominated by commodity moves, and generic ratio
 
 Known limitations:
 - **Survivorship bias.** Yahoo has no prices for acquired or bankrupt companies (Hess, Marathon, Pioneer, Coterra, Civitas, Chesapeake before 2021...), so they're missing. This flatters any strategy that tilts toward survivors. That's why the dashboard compares the top fifth with the peer average rather than with XOP.
-- **Messy XBRL tags.** Companies tag capex, debt and dividends inconsistently, and some (ConocoPhillips capex, for example) use custom tags the free API leaves out. Those values are blank, and the model treats them as missing. Capex under 15% of operating cash flow is treated as a mis-tag and dropped.
+- **Messy XBRL tags.** Companies tag capex, debt and dividends inconsistently, and some (ConocoPhillips capex, for example) use custom tags the free API leaves out. Those values are blank, and the model treats them as missing. Capex under 5% of operating cash flow is treated as a mis-tag and dropped. ExxonMobil moved to a new holding company in 2026 with a new SEC number, so its old filings are merged in (`PREDECESSORS`).
 - **Weak link to the S&P 500.** Energy producers' betas to the S&P 500 have been only 0.4-0.9 lately. Oil and gas prices matter more, which is why the recession scenario uses the energy sector's actual behavior.
 - **Bankruptcies aren't in the range.** The simulation can't go to zero, and the historical check skips companies that went bust. Real downside is worse than the 10th percentile suggests.
 - **News isn't in the model yet.** There's no history of scores to backtest. It's shown next to the rankings and logged daily, so it can be tested once a few months have built up.

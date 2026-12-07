@@ -48,7 +48,8 @@ mkt = data.market()
 panel = forecast.valuation(close, f)
 fc = forecast.today(adj, mkt, panel, date)
 fc.to_csv("output/forecasts.csv", index=False, float_format="%.4f")
-forecast.picks(fc, table).to_csv("output/picks.csv", float_format="%.4f")
+picks = forecast.picks(fc, close, f)
+picks.to_csv("output/picks.csv", float_format="%.4f")
 forecast.calibrate(forecast.history(adj, mkt, panel), close).to_csv("output/calibration.csv", index=False)
 
 path = "data/forecast_log.csv"
@@ -57,4 +58,4 @@ if os.path.exists(path):
     flog = pd.concat([pd.read_csv(path, parse_dates=["date"]), flog]).drop_duplicates(["date", "ticker", "month"], keep="last")
 flog.to_csv(path, index=False, float_format="%.4f")
 forecast.calibrate(flog, close).to_csv("output/calibration_live.csv", index=False)
-print(f"done: {date.date()}, top 5: {', '.join(table.index[:5])}")
+print(f"done: {date.date()}, starter picks (1 yr median): " + ", ".join(f"{t} {c:+.1%}" for t, c in picks["median_1y"].items()))

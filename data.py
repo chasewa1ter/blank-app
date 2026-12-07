@@ -1,7 +1,7 @@
 import pandas as pd
 import requests
 import yfinance as yf
-from config import TICKERS, BENCH, OIL, GAS, MARKET, SECTOR, START, SEC_USER_AGENT
+from config import ALL, BENCH, OIL, GAS, MARKET, SECTOR, START, SEC_USER_AGENT, PREDECESSORS
 
 FLOWS = {
     "ocf": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"],
@@ -21,7 +21,7 @@ LEVELS = {
 
 
 def prices():
-    d = yf.download(TICKERS + [BENCH, OIL, GAS], start=START, auto_adjust=False, progress=False)
+    d = yf.download(ALL + [BENCH, OIL, GAS], start=START, auto_adjust=False, progress=False)
     keep = d["Adj Close"][BENCH].notna()
     return d["Adj Close"][keep].ffill(limit=5), d["Close"][keep].ffill(limit=5)
 
@@ -34,6 +34,16 @@ def sec(url):
     r = requests.get(url, headers={"User-Agent": SEC_USER_AGENT}, timeout=60)
     r.raise_for_status()
     return r.json()
+
+
+def facts(cik, old=()):
+    f = sec(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json")
+    for c in old:
+        for ns, tags in facts(c)["facts"].items():
+            for tag, v in tags.items():
+                for unit, r in v["units"].items():
+                    f["facts"].setdefault(ns, {}).setdefault(tag, {"units": {}})["units"].setdefault(unit, []).extend(r)
+    return f
 
 
 def rows(facts, tag, ns="us-gaap", unit="USD"):
@@ -85,9 +95,9 @@ def asof(s, dates):
 def fundamentals(dates):
     ciks = {v["ticker"]: v["cik_str"] for v in sec("https://www.sec.gov/files/company_tickers.json").values()}
     out = {}
-    for t in TICKERS:
-        f = sec(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{ciks[t]:010d}.json")
+    for t in ALL:
+        f = facts(ciks[t], PREDECESSORS.get(t, []))
         s = {k: flow(f, v) for k, v in FLOWS.items()} | {k: level(f, v) for k, v in LEVELS.items()}
         s["shares"] = level(f, ["EntityCommonStockSharesOutstanding"], "dei", "shares")
         out[t] = {k: asof(v, dates) for k, v in s.items()}
-    return {k: pd.DataFrame({t: out[t][k] for t in TICKERS}) for k in list(FLOWS) + list(LEVELS) + ["shares"]}
+    return {k: pd.DataFrame({t: out[t][k] for t in ALL}) for k in list(FLOWS) + list(LEVELS) + ["shares"]}

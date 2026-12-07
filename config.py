@@ -19,4 +19,17 @@ MONTHS = 240
 SIMS = 2000
 RECESSIONS = ["2000-09", "2007-11", "2020-02", "2022-01"]
 GAS_WEIGHTED = ["EQT", "EXE", "AR", "RRC", "CNX", "GPOR", "CRK", "BKV"]
+GROUPS = {
+    "Oil producer": [t for t in TICKERS if t not in GAS_WEIGHTED],
+    "Gas producer": GAS_WEIGHTED,
+    "Integrated": ["XOM", "CVX"],
+    "Pipelines & LNG": ["WMB", "KMI", "OKE", "TRGP", "LNG"],
+    "Refiner": ["MPC", "VLO", "PSX", "DINO", "PBF"],
+    "Services": ["SLB", "HAL", "BKR", "NOV"],
+    "Power & nuclear": ["VST", "CEG", "NRG", "TLN"],
+}
+GROUP = {t: g for g, ts in GROUPS.items() for t in ts}
+ALL = list(GROUP)
 MAX_LEVERAGE = 1.5
+PREDECESSORS = {"XOM": [34088]}
+PICKS = 5

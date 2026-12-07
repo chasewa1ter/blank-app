@@ -7,6 +7,7 @@ def beta(r, x):
 
 
 def build(adj, close, f):
+    f = {k: v[TICKERS] for k, v in f.items()}
     p = adj[TICKERS]
     r = p.pct_change(fill_method=None)
     r = r.mask(r > 1)
@@ -15,7 +16,7 @@ def build(adj, close, f):
     b_oil, b_gas = beta(r, oil), beta(r, gas)
 
     ocf = f["ocf"].where(f["ocf"] > 0)
-    capex = f["capex"].where(f["capex"] > 0.15 * f["ocf"])
+    capex = f["capex"].where(f["capex"] > 0.05 * f["ocf"])
     mcap = close[TICKERS] * f["shares"]
     net_debt = f["debt"] - f["cash"].fillna(0)
 

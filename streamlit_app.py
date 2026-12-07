@@ -6,8 +6,8 @@ from forecast import label
 
 BLUE, ORANGE = "#257de0", "#f47230"
 
-st.set_page_config(page_title="Energy E&P valuation model", layout="wide")
-st.title("Energy E&P valuation model")
+st.set_page_config(page_title="Energy sector valuation model", layout="wide")
+st.title("Energy sector valuation model")
 
 if not os.path.exists("output/forecasts.csv"):
     st.info("No results yet. Run `python daily.py` first.")
@@ -18,67 +18,76 @@ fc = pd.read_csv("output/forecasts.csv", parse_dates=["target_date"])
 
 if os.path.exists("output/picks.csv"):
     st.header(f"Starter picks for {as_of}")
-    st.caption("Screen: the company's own cash flow data is available, debt is no more than 1.5 years of operating "
-               "cash flow, ranked by expected yearly return. Four oil-weighted producers and one gas-weighted. "
-               "All five ride oil and gas prices, so together they are one concentrated bet, not a diversified "
-               "portfolio. Free cash flow yields above 15% count as 15%, so ties at the top are common. The forecasts "
-               "lean optimistic at 1-2.5 years. Paper-trade it first.")
+    st.caption("One stock from each of five different parts of the energy sector. In each group, keep companies with "
+               "their own cash flow data and debt no higher than the group's typical level (at least 1.5 years of "
+               "operating cash flow allowed), and take the one with the highest expected yearly return. Then show the "
+               "five groups whose best stock ranks highest. Free cash flow yields above 15% count as 15%, so ties are "
+               "common. The forecasts lean optimistic at 1-2.5 years. Paper-trade it first.")
     pct = {c: st.column_config.NumberColumn(name, format="percent") for c, name in
            [("mu", "Expected return / yr"), ("median_1y", "1 yr median"), ("low_1y", "1 yr bad case (10th pct)"),
             ("recession_1y", "1 yr if recession"), ("fcf_yield", "Free cash flow yield"),
             ("payout_yield", "Dividends + buybacks")]}
     st.dataframe(pd.read_csv("output/picks.csv"), hide_index=True, width="stretch", column_config={
         "ticker": "Stock",
-        "type": "Type",
+        "group": "Group",
         "price": st.column_config.NumberColumn("Price now", format="dollar"),
         "net_debt_ocf": st.column_config.NumberColumn("Net debt / cash flow", format="%.1fx"),
         **pct,
     })
 
-st.header(f"Monthly price forecasts from {as_of}")
+st.header(f"Predicted % change from {as_of}")
 st.caption("Each stock's trend comes from its free cash flow yield (3-year average) plus 2.5% inflation, minus "
            "dividends. Swings around the trend come from 2,000 simulated S&P 500 paths, replayed from real market "
            "history since 1993 and scaled by each stock's sensitivity to the market. The recession scenario replays "
-           "what the energy sector did in the S&P 500's last four big downturns (2000, 2007, 2020, 2022).")
+           "what the energy sector did in the S&P 500's last four big downturns (2000, 2007, 2020, 2022). Power "
+           "companies follow the S&P 500 itself in that scenario.")
 
-wide = fc[fc["month"].isin([3, 12, 60, 120, 240])].pivot(index="ticker", columns="month", values="median")
+wide = fc[fc["month"].isin([3, 12, 60, 120, 240])].pivot(index="ticker", columns="month", values="median_chg")
 wide.columns = [label(k) for k in wide.columns]
-table = (fc[fc["month"] == 1].set_index("ticker")[["price", "mu", "beta"]]
-         .join(fc[fc["month"] == 12].set_index("ticker")["recession"].rename("1 yr if recession"))
-         .join(wide).reset_index())
-money = {c: st.column_config.NumberColumn(c, format="dollar") for c in list(wide.columns) + ["1 yr if recession"]}
+table = (fc[fc["month"] == 1].set_index("ticker")[["group", "price", "mu", "beta"]]
+         .join(fc[fc["month"] == 12].set_index("ticker")["recession_chg"].rename("1 yr if recession"))
+         .join(wide).reset_index().sort_values(["group", "ticker"]))
+pct = {c: st.column_config.NumberColumn(c, format="percent") for c in list(wide.columns) + ["1 yr if recession"]}
+st.caption("Median predicted change in price from today. Dividends are on top of this.")
 st.dataframe(table, hide_index=True, width="stretch", column_config={
     "ticker": "Stock",
+    "group": "Group",
     "price": st.column_config.NumberColumn("Price now", format="dollar"),
     "mu": st.column_config.NumberColumn("Expected return / yr", format="percent"),
     "beta": st.column_config.NumberColumn("S&P 500 beta", format="%.2f"),
-    **money,
+    **pct,
 })
 
 left, right = st.columns([2, 1])
 pick = left.selectbox("Stock", sorted(fc["ticker"].unique()))
 span = right.radio("Show the next", [12, 60, 240], format_func=label, horizontal=True)
 d = fc[(fc["ticker"] == pick) & (fc["month"] <= span)]
-lines = d.melt(id_vars="target_date", value_vars=["median", "recession"], var_name="scenario", value_name="value")
+d = d.assign(low=d["low_chg"] + 1, high=d["high_chg"] + 1, median=d["median_chg"] + 1, recession=d["recession_chg"] + 1)
+lines = d.melt(id_vars=["target_date", "price"], value_vars=["median", "recession"], var_name="scenario", value_name="value")
 lines["scenario"] = lines["scenario"].map({"median": "Normal economy", "recession": "Recession starts now"})
-y = alt.Y("low:Q", scale=alt.Scale(type="log"), title="Price ($, log scale)")
+lines = lines.assign(change=lines["value"] - 1, target=lines["value"] * lines["price"])
+y = alt.Y("low:Q", scale=alt.Scale(type="log", nice=False), axis=alt.Axis(labelExpr="format(datum.value - 1, '+.0%')"),
+          title="Change from today (log scale)")
 band = alt.Chart(d).mark_area(opacity=0.18, color=BLUE).encode(x=alt.X("target_date:T", title=None), y=y, y2="high:Q")
 line = alt.Chart(lines).mark_line(strokeWidth=2).encode(
     x="target_date:T", y="value:Q",
     color=alt.Color("scenario:N", scale=alt.Scale(range=[BLUE, ORANGE]), legend=alt.Legend(orient="top", title=None)),
     strokeDash=alt.StrokeDash("scenario:N", scale=alt.Scale(range=[[1, 0], [6, 4]]), legend=None),
-    tooltip=[alt.Tooltip("target_date:T", title="Date"), "scenario:N", alt.Tooltip("value:Q", title="Median price", format="$,.2f")])
-now = alt.Chart(pd.DataFrame({"price": [d["price"].iloc[0]]})).mark_rule(color="#888", strokeDash=[2, 2]).encode(y="price:Q")
+    tooltip=[alt.Tooltip("target_date:T", title="Date"), "scenario:N", alt.Tooltip("change:Q", title="Median change", format="+.1%"),
+             alt.Tooltip("target:Q", title="Median price", format="$,.2f")])
+now = alt.Chart(pd.DataFrame({"y": [1]})).mark_rule(color="#888", strokeDash=[2, 2]).encode(y="y:Q")
 st.altair_chart(band + line + now, width="stretch")
-st.caption("Lines: median forecast. Shaded: 80% range in a normal economy (10th to 90th percentile). Gray: today's price.")
+st.caption("Lines: median forecast. Shaded: 80% range in a normal economy (10th to 90th percentile). Gray: today's price (0%).")
 
 with st.expander(f"Month-by-month forecast for {pick}"):
-    st.dataframe(fc[fc["ticker"] == pick][["month", "target_date", "low", "median", "high", "recession"]], hide_index=True, width="stretch",
+    cols = ["month", "target_date", "low_chg", "median_chg", "high_chg", "recession_chg", "median"]
+    st.dataframe(fc[fc["ticker"] == pick][cols], hide_index=True, width="stretch",
                  column_config={"target_date": st.column_config.DateColumn("Date"),
-                                "low": st.column_config.NumberColumn("Low (10th pct)", format="dollar"),
-                                "median": st.column_config.NumberColumn("Median", format="dollar"),
-                                "high": st.column_config.NumberColumn("High (90th pct)", format="dollar"),
-                                "recession": st.column_config.NumberColumn("Median if recession", format="dollar")})
+                                "low_chg": st.column_config.NumberColumn("Low (10th pct)", format="percent"),
+                                "median_chg": st.column_config.NumberColumn("Median", format="percent"),
+                                "high_chg": st.column_config.NumberColumn("High (90th pct)", format="percent"),
+                                "recession_chg": st.column_config.NumberColumn("Median if recession", format="percent"),
+                                "median": st.column_config.NumberColumn("Median price", format="dollar")})
 
 st.subheader("How accurate have these forecasts been?")
 st.caption("The same method run at past dates (every quarter since 2014, using only data available then), checked "
@@ -103,7 +112,7 @@ st.header("One-month ranking model")
 ranks = pd.read_csv("output/rankings.csv")
 bt = pd.read_csv("output/backtest.csv", parse_dates=["date"], index_col="date")
 importance = pd.read_csv("output/importance.csv", index_col=0)["gain"]
-st.caption("Ranks the stocks on expected return versus the XOP ETF over the next month.")
+st.caption("Ranks the 28 oil and gas producers on expected return versus the XOP ETF over the next month.")
 
 t = bt["ic"].mean() / bt["ic"].std() * len(bt) ** 0.5
 cols = st.columns(4)

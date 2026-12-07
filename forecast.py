@@ -1,6 +1,6 @@
 import numpy as np
 import pandas as pd
-from config import TICKERS, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS, GAS_WEIGHTED, MAX_LEVERAGE
+from config import ALL, GROUP, MARKET, SECTOR, INFLATION, MARKET_RETURN, MONTHS, SIMS, RECESSIONS, MAX_LEVERAGE, PICKS
 
 CHECKS = [3, 12, 30, 60, 90, 120, 150, 180, 210, 240]
 
@@ -10,14 +10,14 @@ def label(months):
 
 
 def toward_peers(df):
-    med = df.median(axis=1)
-    return df.add(med, axis=0).div(2).where(df.notna(), med, axis=0)
+    med = df.T.groupby(GROUP).transform("median").T
+    return df.add(med).div(2).fillna(med)
 
 
 def valuation(close, f):
-    price = close[TICKERS]
+    price = close[ALL]
     mcap = price * f["shares"]
-    fcf = f["ocf"] - f["capex"].where(f["capex"] > 0.15 * f["ocf"])
+    fcf = f["ocf"] - f["capex"].where(f["capex"] > 0.05 * f["ocf"])
     norm = pd.concat([fcf, fcf.shift(252), fcf.shift(504)]).groupby(level=0).mean()
     mu = toward_peers((norm / mcap).clip(0, 0.15)) + INFLATION
     growth = mu - (f["div"] / mcap).clip(0, 0.1).fillna(0)
@@ -40,7 +40,7 @@ def simulate(adj, mkt, now, t, n=SIMS, months=MONTHS, recession=False, seed=0):
     rng = np.random.default_rng(seed)
     m = monthly(mkt[MARKET].loc[:t]).dropna()
     e = monthly(mkt[SECTOR].loc[:t]).dropna()
-    r = monthly(adj[TICKERS].loc[:t]).tail(60)
+    r = monthly(adj[ALL].loc[:t]).tail(60)
     beta = betas(r, m)
     resid = r.sub(m.reindex(r.index).values[:, None] * beta.values)
     beta = toward_peers(beta.to_frame().T).iloc[0]
@@ -60,7 +60,7 @@ def simulate(adj, mkt, now, t, n=SIMS, months=MONTHS, recession=False, seed=0):
     for tk, row in now.iterrows():
         trend = np.log(1 + row["growth"]) / 12
         steps = trend - beta[tk] * drift + beta[tk] * market
-        if recession:
+        if recession and GROUP[tk] != "Power & nuclear":
             steps[:, :24] = trend - beta_e[tk] * drift + beta_e[tk] * energy
         steps = steps + vol[tk] * rng.standard_normal((n, months))
         q = row["price"] * np.exp(np.percentile(np.cumsum(steps, axis=1), [10, 50, 90], axis=0))
@@ -75,6 +75,9 @@ def today(adj, mkt, panel, t):
     bad = simulate(adj, mkt, now, t, recession=True)
     fc = base.assign(recession=bad["median"].values)
     fc["target_date"] = [t + pd.DateOffset(months=int(k)) for k in fc["month"]]
+    for c in ["low", "median", "high", "recession"]:
+        fc[c + "_chg"] = fc[c] / fc["price"] - 1
+    fc.insert(1, "group", fc["ticker"].map(GROUP))
     return fc
 
 
@@ -86,7 +89,7 @@ def history(adj, mkt, panel, every=63):
 
 
 def calibrate(fc, close):
-    prices = close[TICKERS].stack()
+    prices = close[ALL].stack()
     rows = []
     for k in CHECKS:
         g = fc[fc["month"] == k]
@@ -103,18 +106,26 @@ def calibrate(fc, close):
     return pd.DataFrame(rows)
 
 
-def picks(fc, table):
-    s = fc[fc["month"] == 12].set_index("ticker").join(table[["fcf_yield", "payout_yield", "net_debt_ocf"]])
-    s = s[s["fcf_yield"].notna() & (s["net_debt_ocf"] <= MAX_LEVERAGE)].sort_values(["mu", "fcf_yield"], ascending=False)
-    gas = s.index.isin(GAS_WEIGHTED)
-    s = pd.concat([s[~gas].head(4), s[gas].head(1)])
+def picks(fc, close, f):
+    t = fc["date"].iloc[0]
+    now = {k: v.loc[t] for k, v in f.items()}
+    mcap = close.loc[t] * now["shares"]
+    ocf = now["ocf"]
+    capex = now["capex"].where(now["capex"] > 0.05 * ocf)
+    s = fc[fc["month"] == 12].set_index("ticker").assign(
+        fcf_yield=(ocf - capex) / mcap,
+        payout_yield=(now["div"].fillna(0) + now["buyback"].fillna(0)) / mcap,
+        net_debt_ocf=(now["debt"] - now["cash"].fillna(0)) / ocf.where(ocf > 0))
+    cap = s.groupby("group")["net_debt_ocf"].transform("median").clip(lower=MAX_LEVERAGE)
+    s = s[s["fcf_yield"].notna() & (s["net_debt_ocf"] <= cap)].sort_values(["mu", "fcf_yield"], ascending=False)
+    s = s.groupby("group").head(1).head(PICKS)
     return pd.DataFrame({
-        "type": np.where(s.index.isin(GAS_WEIGHTED), "Gas", "Oil"),
+        "group": s["group"],
         "price": s["price"],
         "mu": s["mu"],
-        "median_1y": s["median"] / s["price"] - 1,
-        "low_1y": s["low"] / s["price"] - 1,
-        "recession_1y": s["recession"] / s["price"] - 1,
+        "median_1y": s["median_chg"],
+        "low_1y": s["low_chg"],
+        "recession_1y": s["recession_chg"],
         "fcf_yield": s["fcf_yield"],
         "payout_yield": s["payout_yield"],
         "net_debt_ocf": s["net_debt_ocf"],
